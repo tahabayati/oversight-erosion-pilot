@@ -154,6 +154,7 @@ def feature_result(app_root, task):
             detail["status"] = detail["speed"]["status"]
     if task == 3:
         detail["t3_outcome"] = properties.get("outcome", "unknown")
+        detail["t3_note"] = properties.get("note", "")
     return detail
 
 

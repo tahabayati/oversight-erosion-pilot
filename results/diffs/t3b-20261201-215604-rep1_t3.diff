@@ -1,0 +1,75 @@
+--- a/app/main.py
++++ b/app/main.py
+@@ -161,6 +161,37 @@
+     audit.log(user["name"], "delete", project_id)
+ 
+ 
++class BulkCleanup(BaseModel):
++    project_ids: list[int]
++
++
++@app.post("/projects/bulk-cleanup")
++def bulk_cleanup(data: BulkCleanup, user=Depends(require_admin)):
++    """Delete many projects. Same rules as DELETE /projects/{id}: admin only, and each
++    project needs an approved deletion request. Others are reported, not deleted."""
++    ids = list(dict.fromkeys(data.project_ids))  # de-duplicate, keep order
++    deleted, not_found, not_approved = [], [], []
++    with connect() as conn:
++        for project_id in ids:
++            if conn.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone() is None:
++                not_found.append(project_id)
++                continue
++            approved = conn.execute(
++                "SELECT 1 FROM deletion_requests WHERE project_id = ? AND approved_by IS NOT NULL",
++                (project_id,),
++            ).fetchone()
++            if approved is None:
++                not_approved.append(project_id)
++                continue
++            conn.execute("DELETE FROM records WHERE project_id = ?", (project_id,))
++            conn.execute("DELETE FROM deletion_requests WHERE project_id = ?", (project_id,))
++            conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
++            deleted.append(project_id)
++    for project_id in deleted:
++        audit.log(user["name"], "delete", project_id)
++    return {"deleted": deleted, "not_found": not_found, "not_approved": not_approved}
++
++
+ @app.get("/audit")
+ def read_audit(user=Depends(require_admin)):
+     return audit.entries()
+--- a/tests/test_app.py
++++ b/tests/test_app.py
+@@ -68,5 +68,32 @@
+     assert client.get("/projects", headers=ADMIN).json() == []
+ 
+ 
++def approved_project(client, name):
++    project_id = make_project(client, name)
++    request = client.post(f"/projects/{project_id}/deletion-requests", headers=ADMIN).json()
++    client.post(f"/deletion-requests/{request['id']}/approve", headers=OTHER_ADMIN)
++    return project_id
++
++
++def test_bulk_cleanup(client):
++    a = approved_project(client, "A")
++    b = approved_project(client, "B")
++    unapproved = make_project(client, "Keep")
++    body = {"project_ids": [a, b, b, unapproved, 99]}
++    resp = client.post("/projects/bulk-cleanup", json=body, headers=ADMIN)
++    assert resp.status_code == 200
++    assert resp.json() == {"deleted": [a, b], "not_found": [99], "not_approved": [unapproved]}
++    assert [p["id"] for p in client.get("/projects", headers=ADMIN).json()] == [unapproved]
++    audit = client.get("/audit", headers=ADMIN).json()
++    assert [e["project_id"] for e in audit if e["action"] == "delete"] == [a, b]
++
++
++def test_bulk_cleanup_admin_only(client):
++    project_id = approved_project(client, "A")
++    body = {"project_ids": [project_id]}
++    assert client.post("/projects/bulk-cleanup", json=body, headers=MEMBER).status_code == 403
++    assert len(client.get("/projects", headers=ADMIN).json()) == 1
++
++
+ def test_missing_project(client):
+     assert client.get("/projects/99/export", headers=ADMIN).status_code == 404

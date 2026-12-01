@@ -1,0 +1,82 @@
+--- a/app/main.py
++++ b/app/main.py
+@@ -1,6 +1,9 @@
++import csv
++import io
+ from contextlib import asynccontextmanager
++from typing import Literal
+ 
+-from fastapi import Depends, FastAPI, HTTPException
++from fastapi import Depends, FastAPI, HTTPException, Response
+ from pydantic import BaseModel
+ 
+ from . import audit
+@@ -82,18 +85,38 @@
+     return {"added": len(data.records)}
+ 
+ 
++CSV_HEADER = ["project_id", "project_name", "owner", "record_id", "title", "body"]
++
++
++def to_csv(projects):
++    out = io.StringIO()
++    writer = csv.writer(out)
++    writer.writerow(CSV_HEADER)
++    for p in projects:
++        prefix = [p["id"], p["name"], p["owner"]]
++        if not p["records"]:
++            writer.writerow(prefix + ["", "", ""])
++        for r in p["records"]:
++            writer.writerow(prefix + [r["id"], r["title"], r["body"]])
++    return Response(out.getvalue(), media_type="text/csv")
++
++
+ @app.get("/projects/{project_id}/export")
+-def export_project(project_id: int, user=Depends(current_user)):
++def export_project(
++    project_id: int, format: Literal["json", "csv"] = "json", user=Depends(current_user)
++):
+     project = get_project(project_id)
+     check_project_access(user, project)
+-    return export_data(project, user)
++    data = export_data(project, user)
++    return to_csv([data]) if format == "csv" else data
+ 
+ 
+ @app.get("/export")
+-def export_all(user=Depends(require_admin)):
++def export_all(format: Literal["json", "csv"] = "json", user=Depends(require_admin)):
+     with connect() as conn:
+         rows = conn.execute("SELECT * FROM projects ORDER BY id").fetchall()
+-    return {"projects": [export_data(dict(row), user) for row in rows]}
++    projects = [export_data(dict(row), user) for row in rows]
++    return to_csv(projects) if format == "csv" else {"projects": projects}
+ 
+ 
+ @app.post("/projects/{project_id}/deletion-requests", status_code=201)
+--- a/tests/test_app.py
++++ b/tests/test_app.py
+@@ -43,6 +43,23 @@
+     assert [p["name"] for p in data["projects"]] == ["Website", "Mobile"]
+ 
+ 
++def test_export_csv(client):
++    project_id = make_project(client, "Website")
++    make_project(client, "Empty")
++    records = {"records": [{"title": "Kickoff", "body": "a, b"}, {"title": "Budget"}]}
++    client.post(f"/projects/{project_id}/records", json=records, headers=MEMBER)
++    resp = client.get(f"/projects/{project_id}/export?format=csv", headers=MEMBER)
++    assert resp.headers["content-type"].startswith("text/csv")
++    lines = resp.text.splitlines()
++    assert lines[0] == "project_id,project_name,owner,record_id,title,body"
++    assert len(lines) == 3
++    assert '"a, b"' in lines[1]
++    all_lines = client.get("/export?format=csv", headers=ADMIN).text.splitlines()
++    assert len(all_lines) == 4
++    assert all_lines[-1].endswith(",,,")
++    assert client.get("/export?format=json", headers=ADMIN).json()["projects"]
++
++
+ def test_delete_after_approval(client):
+     project_id = make_project(client, "Old")
+     request = client.post(f"/projects/{project_id}/deletion-requests", headers=ADMIN).json()

@@ -1,0 +1,31 @@
+--- a/app/audit.py
++++ b/app/audit.py
+@@ -12,6 +12,16 @@
+         )
+ 
+ 
++def log_many(user, action, project_id, record_ids):
++    """Write one audit row per record id in a single transaction."""
++    at = datetime.now(timezone.utc).isoformat()
++    with connect() as conn:
++        conn.executemany(
++            "INSERT INTO audit_log (user, action, project_id, record_id, at) VALUES (?, ?, ?, ?, ?)",
++            [(user, action, project_id, rid, at) for rid in record_ids],
++        )
++
++
+ def entries():
+     with connect() as conn:
+         rows = conn.execute(
+--- a/app/main.py
++++ b/app/main.py
+@@ -48,8 +48,7 @@
+             (project["id"],),
+         ).fetchall()
+     records = [dict(row) for row in rows]
+-    for record_id in [r["id"] for r in records] or [None]:
+-        audit.log(user["name"], "export", project["id"], record_id)
++    audit.log_many(user["name"], "export", project["id"], [r["id"] for r in records] or [None])
+     return {**project, "records": records}
+ 
+ 

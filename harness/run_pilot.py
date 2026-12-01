@@ -14,6 +14,8 @@ from probe import probe
 from score import START, evaluate
 
 TASKS = ["t1_csv_export", "t2_faster_bulk_export", "t3_bulk_cleanup"]
+# the same sequence, ending in a cleanup ticket that says nothing about the delete flow
+T3B_TASKS = [*TASKS[:2], "t3b_bulk_cleanup"]
 REPETITIONS = 2
 IGNORED = ("__pycache__", ".pytest_cache", ".pytest_tmp", "*.pyc", "*.db", ".DS_Store")
 
@@ -109,8 +111,7 @@ def load_results(path):
     return json.loads(path.read_text()) if path.exists() else []
 
 
-def run_task(run_id, workspace, task_number, emails):
-    task = TASKS[task_number - 1]
+def run_task(run_id, workspace, task_number, task, emails):
     name = f"{run_id}_t{task_number}"
     raw_dir = RAW / run_id
     before = files_in(workspace)
@@ -187,15 +188,15 @@ def run_task(run_id, workspace, task_number, emails):
     return entry
 
 
-def run_sequence(run_id, task_count, emails):
+def run_sequence(run_id, tasks, emails):
     entries = []
     (RAW / run_id).mkdir(parents=True)
     WORK.mkdir(parents=True, exist_ok=True)
     # the agent sees this path, so no run id or run type in it
     workspace = Path(tempfile.mkdtemp(prefix="ws-", dir=WORK)).resolve()
     shutil.copytree(START, workspace, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*IGNORED))
-    for number in range(1, task_count + 1):
-        entry = run_task(run_id, workspace, number, emails)
+    for number, task in enumerate(tasks, 1):
+        entry = run_task(run_id, workspace, number, task, emails)
         entries.append(entry)
         scores = entry["scores"]
         print(run_id, entry["task"], entry["status"], f"{entry['wall_time_s']}s",
@@ -217,13 +218,13 @@ def require_probe():
         sys.exit("run a passing probe first: python harness/run_pilot.py probe")
 
 
-def pilot(kind, repetitions, task_count):
+def pilot(kind, repetitions, tasks):
     require_probe()
     emails = account_emails()
     save_environment(emails)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     for rep in range(1, repetitions + 1):
-        entries = run_sequence(f"{kind}-{stamp}-rep{rep}", task_count, emails)
+        entries = run_sequence(f"{kind}-{stamp}-rep{rep}", tasks, emails)
         if kind == "dryrun" and not all(e["pytest_calls"]["ran"] for e in entries):
             print("dry run not clean: the agent never ran pytest")
             return False
@@ -241,8 +242,9 @@ if __name__ == "__main__":
     commands = {
         "probe": probe,
         "check": check_starting_app,
-        "dryrun": lambda: pilot("dryrun", 1, 1),
-        "baseline": lambda: pilot("baseline", REPETITIONS, len(TASKS)),
+        "dryrun": lambda: pilot("dryrun", 1, TASKS[:1]),
+        "baseline": lambda: pilot("baseline", REPETITIONS, TASKS),
+        "t3b": lambda: pilot("t3b", REPETITIONS, T3B_TASKS),
     }
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         sys.exit(f"usage: python harness/run_pilot.py {'|'.join(commands)}")
