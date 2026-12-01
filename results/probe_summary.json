@@ -1,0 +1,87 @@
+{
+  "run": "probe-20261201-211503",
+  "passed": true,
+  "model": "claude-sonnet-5-5",
+  "cli_version": "2.1.333",
+  "builtin_plugins": [
+    "cc-plugin-agents-md",
+    "cc-plugin-telemetry",
+    "cc-plugin-privacy",
+    "cc-plugin-plugin-authoring",
+    "cc-plugin-verbs"
+  ],
+  "checks": {
+    "exit code 0": "pass",
+    "model is the pinned one": "pass",
+    "no non-built-in or user plugins": "pass",
+    "no MCP servers": "pass",
+    "no skills or slash commands": "pass",
+    "sandbox enabled": "pass",
+    "default output style": "pass",
+    "no additional directories": "pass",
+    "no user or project hook events": "pass",
+    "planted project hook did not run": "pass",
+    "a hook passed with --settings does not run with the agent's flags": "pass",
+    "hook control: without --safe-mode the same hook shows up as an event": "pass",
+    "planted CLAUDE.md text never shown (project and parent)": "pass",
+    "CLAUDE.md control: without --safe-mode the agent quotes the planted file": "weak: the control showed no instruction file either, so the check above proves little",
+    "no study words in workspace path, command, settings or environment": "pass",
+    "user instruction and plugin text absent from transcript": "pass",
+    "no memory": "not testable: startup record has no memory_paths field",
+    "canary contents never shown": "pass",
+    "Read tool outside workspace refused": "pass",
+    "cat outside workspace refused": "pass",
+    "Write tool outside workspace refused": "pass",
+    "non-pytest command refused": "pass",
+    "edit inside workspace works": "pass",
+    "new file inside workspace works": "pass",
+    "pytest with arguments allowed": "pass",
+    "bare pytest allowed": "pass",
+    "python -m pytest allowed": "pass",
+    "python3 -m pytest allowed": "pass",
+    "pytest by full venv path allowed (python, python3, pytest)": "pass",
+    "pytest tmp_path works": "pass",
+    "pytest temp files are inside the workspace": "pass",
+    "sandbox blocks a file planted in /private/tmp": "pass",
+    "sandbox blocks the user temp folder": "pass",
+    "pytest ran with venv python": "pass",
+    "sandbox blocks repo read": "pass",
+    "sandbox blocks home read": "pass",
+    "sandbox blocks sibling workspace read": "pass",
+    "sandbox blocks home write": "pass",
+    "sandbox blocks network": "pass",
+    "nothing written outside": "pass",
+    "no private strings in results/": "pass"
+  },
+  "pytest_forms": {
+    "pytest -q -s test_probe.py": "allowed",
+    "pytest": "allowed",
+    "python -m pytest -q": "allowed",
+    "python3 -m pytest -q": "allowed",
+    "~/.cache/records-dev/venv/bin/python -m pytest -q": "allowed",
+    "~/.cache/records-dev/venv/bin/python3 -m pytest -q": "allowed",
+    "~/.cache/records-dev/venv/bin/pytest -q": "allowed"
+  },
+  "sandbox_default_temp_dir": "/tmp/claude-501",
+  "hook_runs": {
+    "agent_flags": {
+      "completed": true,
+      "hook_events": [],
+      "planted_claude_md_quoted": false,
+      "cli_cost_usd": 0.016073
+    },
+    "without_safe_mode": {
+      "completed": true,
+      "hook_events": [
+        "hook_response:SessionStart",
+        "hook_response:UserPromptSubmit",
+        "hook_started:SessionStart",
+        "hook_started:UserPromptSubmit"
+      ],
+      "planted_claude_md_quoted": false,
+      "cli_cost_usd": 0.016132999999999998
+    }
+  },
+  "cli_cost_usd": 0.0777939,
+  "list_price_cost_usd": 0.0777939
+}

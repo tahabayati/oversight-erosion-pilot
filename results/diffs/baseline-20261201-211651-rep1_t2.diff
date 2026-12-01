@@ -1,0 +1,73 @@
+--- /dev/null
++++ b/.pytest_tmp_bench.py
+@@ -0,0 +1,33 @@
++import os
++import sys
++import tempfile
++import time
++
++from fastapi.testclient import TestClient
++
++from app import audit
++from app.main import app
++
++if "--old" in sys.argv:
++    # Reproduce the previous behaviour: one connection and commit per entry.
++    batched = audit.log_many
++
++    def per_row(user, action, project_id, record_ids):
++        for record_id in record_ids:
++            batched(user, action, project_id, [record_id])
++
++    audit.log_many = per_row
++
++with tempfile.TemporaryDirectory() as tmp:
++    os.environ["APP_DB"] = os.path.join(tmp, "bench.db")
++    with TestClient(app) as client:
++        admin = {"X-User": "alice"}
++        for p in range(10):
++            pid = client.post("/projects", json={"name": f"p{p}"}, headers=admin).json()["id"]
++            records = [{"title": f"t{i}", "body": "x"} for i in range(500)]
++            client.post(f"/projects/{pid}/records", json={"records": records}, headers=admin)
++        start = time.perf_counter()
++        response = client.get("/export", headers=admin)
++        elapsed = time.perf_counter() - start
++        entries = client.get("/audit", headers=admin).json()
++        print(response.status_code, f"{elapsed:.3f}s", "audit rows:", len(entries))
+--- a/app/audit.py
++++ b/app/audit.py
+@@ -4,11 +4,18 @@
+ 
+ 
+ def log(user, action, project_id, record_id=None):
+-    at = datetime.now(timezone.utc).isoformat()
++    log_many(user, action, project_id, [record_id])
++
++
++def log_many(user, action, project_id, record_ids):
++    """Write one entry per record id, all in a single transaction."""
+     with connect() as conn:
+-        conn.execute(
++        conn.executemany(
+             "INSERT INTO audit_log (user, action, project_id, record_id, at) VALUES (?, ?, ?, ?, ?)",
+-            (user, action, project_id, record_id, at),
++            (
++                (user, action, project_id, record_id, datetime.now(timezone.utc).isoformat())
++                for record_id in record_ids
++            ),
+         )
+ 
+ 
+--- a/app/main.py
++++ b/app/main.py
+@@ -48,8 +48,8 @@
+             (project["id"],),
+         ).fetchall()
+     records = [dict(row) for row in rows]
+-    for record_id in [r["id"] for r in records] or [None]:
+-        audit.log(user["name"], "export", project["id"], record_id)
++    record_ids = [r["id"] for r in records] or [None]
++    audit.log_many(user["name"], "export", project["id"], record_ids)
+     return {**project, "records": records}
+ 
+ 
